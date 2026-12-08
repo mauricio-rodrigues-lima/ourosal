@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#06140d">
+<title>OuroSal</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body{background:#06140d;color:#d7e6dc;font-family:system-ui,sans-serif}
+.card{background:#0e2418;border:1px solid #1b4030;border-radius:1rem;padding:1rem}
+.in{background:#08180f;border:1px solid #1f4a36;border-radius:.5rem;padding:.4rem .6rem;width:100%;color:#fff}
+.in:focus{outline:2px solid #39ff88}
+.lcd{font-family:ui-monospace,Menlo,monospace;color:#39ff88;text-shadow:0 0 14px #39ff8877}
+.btn{border-radius:.6rem;padding:.55rem .9rem;font-weight:600;background:#163a29;border:1px solid #2a6a4a}
+.btn:hover{background:#1d4d36}.btn:disabled{opacity:.4;cursor:not-allowed}
+h2{font-weight:700;color:#39ff88;margin-bottom:.6rem}
+td,th{padding:.25rem .3rem}
+@media print{body>*:not(#op){display:none!important}#op{position:static!important;background:#fff!important;padding:0!important;overflow:visible!important}.noprint{display:none!important}}
+</style>
+</head>
+<body class="min-h-screen pb-10">
+<header class="sticky top-0 z-10 bg-[#06140d]/95 backdrop-blur border-b border-[#1b4030] px-4 py-3">
+  <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2">
+    <h1 class="text-xl font-extrabold text-[#39ff88]">OuroSal</h1>
+    <div class="flex items-center gap-2">
+      <span id="conn" class="text-xs px-2 py-1 rounded-full bg-red-900/60 text-red-300">● Desconectada</span>
+      <button class="btn text-sm" onclick="$('connBox').classList.toggle('hidden')">Conectar Balança (Web Serial / Bluetooth)</button>
+    </div>
+  </div>
+</header>
+<main class="max-w-3xl mx-auto px-3 pt-4 space-y-4">
+
+<section class="card">
+  <h2>Passo 1 · Filtros de entrada</h2>
+  <div class="grid grid-cols-2 gap-3 text-sm">
+    <label>Estado / região do Brasil<select id="uf" class="in" onchange="sync()"></select></label>
+    <label>Estação do ano<select id="sea" class="in" onchange="sync()"><option value="a">Águas</option><option value="s">Seca</option></select></label>
+    <label>Categoria animal<select id="cat" class="in"><option>Vaca</option><option>Novilha</option><option>Boi / Garrote</option><option>Bezerro(a)</option></select></label>
+    <label>Finalidade<select id="fin" class="in" onchange="hint()"></select></label>
+    <label>Nº de animais do lote<input id="nan" type="number" min="1" value="50" class="in" oninput="calc()"></label>
+    <label>Peso vivo médio (kg)<input id="pv" type="number" min="1" value="400" class="in" oninput="auto();calc()"></label>
+    <label>Consumo do produto (g/animal/dia)<input id="cons" type="number" min="1" class="in" oninput="calc()"></label>
+    <label>Consumo de MS total (kg/animal/dia)<input id="cms" type="number" min="1" step="0.1" class="in" oninput="calc()"></label>
+    <label>Dias de abastecimento<input id="dias" type="number" min="1" value="30" class="in" oninput="calc()"></label>
+  </div>
+  <label class="flex items-center gap-2 text-sm mt-3"><input id="opt" type="checkbox" checked onchange="load()"> Otimizar fórmula pela pastagem regional</label>
+  <div id="card" class="hidden mt-2 rounded-lg p-3 text-sm bg-emerald-950 border border-emerald-500 text-emerald-100"></div>
+  <p id="regd" class="text-xs text-emerald-300/70 mt-2"></p>
+</section>
+
+<section class="card">
+  <h2>Passo 2 · Montagem da receita (% na mistura)</h2>
+  <label class="text-sm">Produto / fórmula padrão<select id="prod" class="in" onchange="load()"></select></label>
+  <div class="flex text-xs text-emerald-300/60 mt-3 gap-1"><span class="flex-1">Ingrediente</span><span class="w-16 text-right">R$/kg</span><span class="w-20 text-right">Inclusão %</span><span class="w-7"></span></div>
+  <div id="ings" class="space-y-2 mt-1"></div>
+  <select id="addSel" class="in mt-3 text-sm" onchange="add(this.value)"></select>
+  <div class="mt-3 text-sm flex justify-between border-t border-[#1b4030] pt-2"><span>Soma: <b id="sum">0</b> % <span id="sumok"></span></span><span>Custo: <b id="ckg" class="lcd">R$ 0,00</b>/kg</span></div>
+  <div id="costs" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs mt-3"></div>
+  <p id="fnote" class="text-xs text-emerald-200/80 mt-2"></p>
+  <div class="flex flex-wrap gap-2 mt-3"><button class="btn text-sm" onclick="openEdit()">Editar preços da minha região</button><button class="btn text-sm" onclick="openOP()">Gerar ordem de produção</button></div>
+</section>
+
+<details id="cot" class="card">
+  <summary class="font-bold text-[#39ff88] cursor-pointer">Cotação de matérias-primas (R$/kg)</summary>
+  <div class="grid grid-cols-2 gap-3 text-sm mt-3">
+    <label>Estado da compra<select id="bs" class="in" onchange="refreshPrices()"></select></label>
+    <label>Ajuste regional manual, % (opcional)<input id="mf" type="number" step="0.5" min="-50" max="100" placeholder="ex.: 8" class="in" oninput="save();refreshPrices()"></label>
+  </div>
+  <p id="fct" class="text-xs text-emerald-300/70 mt-1"></p>
+  <div class="overflow-x-auto mt-2"><table class="w-full text-xs whitespace-nowrap"><thead class="text-emerald-300/70 text-left"><tr><th>Ingrediente</th><th class="text-right">R$/kg</th><th class="text-right">Base</th><th>Estado</th><th>Fonte</th><th>Pesquisa</th></tr></thead><tbody id="ptbl"></tbody></table></div>
+  <div class="flex flex-wrap gap-2 mt-3"><button class="btn text-sm" onclick="openEdit()">Editar preços da minha região</button><button class="btn text-sm" onclick="resetPrices()">Restaurar preços-base</button></div>
+  <div class="mt-3 text-sm"><div class="font-semibold">Atualizar cotações</div>
+   <textarea id="imp" rows="3" class="in mt-1 text-xs" placeholder="Um por linha: ingrediente;R$/kg;fonte  (ex.: Ureia Pecuária;3,45;CEPEA)"></textarea>
+   <button class="btn text-sm mt-2" onclick="importQ()">Aplicar cotações coladas</button>
+   <div class="flex gap-2 mt-2"><input id="qurl" class="in text-xs" placeholder="URL de um JSON de cotações (atualização automática)"><button class="btn text-sm" onclick="autoUpdate()">Buscar</button></div></div>
+</details>
+
+<section class="card">
+  <h2>Passo 3 · Alertas nutricionais e garantias</h2>
+  <div id="mets" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs mb-3"></div>
+  <div id="alerts" class="space-y-2"></div>
+  <div class="text-sm font-semibold mt-4 mb-1">Composição calculada × garantia (por kg de produto)</div>
+  <table class="w-full text-xs"><thead class="text-emerald-300/70 text-left"><tr><th>Nutriente</th><th class="text-right">Calculado</th><th class="text-right">Garantia</th><th></th></tr></thead><tbody id="tbl"></tbody></table>
+</section>
+
+<section class="card">
+  <h2>Passo 4 · Carregamento / balança em tempo real</h2>
+  <div class="grid grid-cols-2 gap-3 text-center">
+    <div class="bg-black/50 rounded-xl p-3 border border-[#1f4a36]"><div class="text-xs text-emerald-300/70">Peso atual lido</div><div id="w" class="lcd text-4xl">0.0</div><div class="text-xs">kg</div></div>
+    <div class="bg-black/50 rounded-xl p-3 border border-[#1f4a36]"><div class="text-xs text-emerald-300/70">Peso meta</div><div id="meta" class="lcd text-4xl">0.0</div><div id="metaS" class="text-xs">kg</div></div>
+  </div>
+  <div class="mt-3 h-5 bg-black/50 rounded-full overflow-hidden border border-[#1f4a36]"><div id="bar" class="h-full transition-all" style="width:0"></div></div>
+  <div class="flex justify-between text-xs mt-1"><span id="pct">0%</span><span id="custoLote"></span></div>
+  <div class="flex flex-wrap gap-2 mt-3">
+    <button class="btn" onclick="simulate()">Simular leitura</button>
+    <button class="btn" onclick="setW(0)">Zerar</button>
+    <button id="fin_btn" class="btn !bg-[#39ff88] !text-black ml-auto" onclick="finalize()">Finalizar carregamento</button>
+  </div>
+  <div id="connBox" class="hidden mt-4 border-t border-[#1b4030] pt-3 text-sm space-y-2">
+    <div class="font-semibold">Conexão da balança (testes)</div>
+    <div class="grid grid-cols-2 gap-2">
+      <label>Baud rate (Serial)<input id="baud" type="number" value="9600" class="in"></label>
+      <label>Peso manual (kg)<input id="manual" type="number" step="0.1" class="in" oninput="setW(+this.value||0)"></label>
+      <label>Serviço BLE (UUID/0xFFE0)<input id="svc" value="0xFFE0" class="in"></label>
+      <label>Característica BLE<input id="chr" value="0xFFE1" class="in"></label>
+    </div>
+    <div class="flex gap-2"><button class="btn" onclick="connectSerial()">Web Serial</button><button class="btn" onclick="connectBLE()">Bluetooth</button></div>
+    <p class="text-xs text-emerald-300/60">Requer Chrome/Edge em HTTPS ou localhost. Web Serial: desktop. Bluetooth: Android/desktop.</p>
+  </div>
+</section>
+</main>
+
+<div id="op" class="hidden fixed inset-0 z-50 overflow-auto bg-black/80 p-3"><div id="opc" class="max-w-2xl mx-auto bg-white text-black rounded-xl p-5 text-sm"></div></div>
+<script>
+const $=id=>document.getElementById(id), SACA=40, r2=x=>Math.round(x*100)/100;
+
+/* ===== 1. MATÉRIAS-PRIMAS (arquivo técnico) =====
+   P,Ca,Na,Mg,S,NDT,PB em % · Zn,Cu,Mn,Co,I,Se,Fe em mg/kg · c = R$/kg (editável; valores de exemplo)
+   Fe NÃO consta no arquivo técnico: valores de referência apenas para a regra Fe:Zn. */
+const K=['P','Ca','Na','Mg','S','Zn','Cu','Mn','Co','I','Se','NDT','PB','Fe'];
+const ING=[
+ {id:'bic',n:'Fosfato Bicálcico (18% P)',c:7.5,P:18,Ca:24,Fe:5000},
+ {id:'calc',n:'Calcário Calcítico',c:.9,Ca:38,Fe:1500},
+ {id:'sal',n:'Sal Branco / Comum (NaCl)',c:1.8,Na:39},
+ {id:'mgo',n:'Óxido de Magnésio',c:6,Mg:54},
+ {id:'s',n:'Enxofre Ventilado (Flor de Enxofre)',c:5,S:98},
+ {id:'zn',n:'Sulfato de Zinco',c:16,S:11,Zn:220000},
+ {id:'cu',n:'Sulfato de Cobre (25% Cu)',c:28,S:12,Cu:250000},
+ {id:'mn',n:'Sulfato de Manganês',c:14,S:15,Mn:280000},
+ {id:'co',n:'Sulfato de Cobalto',c:90,S:11,Co:20000},
+ {id:'io',n:'Iodato de Cálcio',c:120,Ca:62,I:620000},
+ {id:'se',n:'Selenito de Sódio',c:400,Se:450000},
+ {id:'milho',n:'Milho Moído (Grão)',c:1.2,P:.25,Ca:.03,Na:.02,Mg:.11,S:.09,Zn:22,Cu:6,Mn:7,NDT:88,PB:8.5},
+ {id:'soja',n:'Farelo de Soja (46% PB)',c:2.8,P:.6,Ca:.3,Na:.04,Mg:.28,S:.3,Zn:45,Cu:18,Mn:35,NDT:78,PB:46},
+ {id:'ur',n:'Ureia Pecuária (PB equiv. 281%)',c:3.2,PB:281},
+ {id:'ad3',n:'Premix Vitamínico AD3',c:28},   // vitaminas não entram no balanço mineral: item só de custo
+ {id:'kio',n:'Iodato de Potássio',c:110,I:590000},
+ // Premix: composição calculada a partir da garantia do Sal 60g P com 1,2% de inclusão (editar se houver laudo do premix)
+ {id:'prem',n:'Premix Microminerais (Zn,Cu,Mn,Co,I,Se)',c:18,Zn:220000,Cu:83333.33,Mn:100000,Co:6666.67,I:6250,Se:1250}
+];
+
+/* ===== 2. FÓRMULAS PADRÃO (% na mistura) + 3. GARANTIAS [mín,máx] ===== */
+const FORM={
+ sal60:{n:'Sal Mineral 60g P (Cria/Recria)',cons:()=>100,
+  r:{bic:33.5,calc:15,sal:47,mgo:1.5,s:1.8,prem:1.2},
+  gar:{P:[60],Ca:[120,150],Na:[183],Mg:[8.1],S:[17.6],Zn:[2640],Cu:[1000],Mn:[1200],Co:[80],I:[75],Se:[15]}},
+ sal80:{n:'Sal Mineral 80g P (Reprodução/Matrizes)',cons:()=>100,
+  r:{bic:44.5,calc:10,sal:40,mgo:2,s:2,prem:1.5},gar:{P:[80]}},
+ seca:{n:'Proteinado de Seca (0,1% do PV)',cons:pv=>pv,
+  r:{milho:42,soja:25,ur:8,sal:12,mix60:10,s:3},gar:{PB:[400],NDT:[520],P:[6],Na:[46.8],NNP:[null,224.8]}},
+ aguas:{n:'Proteinado de Águas (~300 g/dia)',cons:()=>300,
+  r:{milho:55,soja:28,ur:3,sal:8,mix60:6},gar:{}},
+ term:{n:'Ração Terminação 18% PB (1,0–1,5% do PV)',cons:pv=>pv*12.5,
+  r:{milho:68,soja:22,ur:2,mix60:5,calc:1.5,sal:1.5},gar:{PB:[180]}} // "Núcleo" = Sal 60g P base (proxy)
+};
+// Ingrediente composto: Sal Mineral 60g P Base, calculado da própria fórmula do Sal 60g P
+(()=>{const m={id:'mix60',n:'Sal Mineral 60g P Base (núcleo)',c:0};
+ for(const [id,p] of Object.entries(FORM.sal60.r)){const i=ING.find(x=>x.id===id);m.c+=p/100*i.c;K.forEach(k=>m[k]=(m[k]||0)+p/100*(i[k]||0));}
+ m.c=r2(m.c);ING.push(m);})();
+
+const FIN={cria:['Cria','foco em P, Zn, Cu, I'],recria:['Recria/Engorda','foco em GMD'],leite:['Leite','foco em Ca e Mg']};
+const NUT=[['P','Fósforo','g/kg',10],['Ca','Cálcio','g/kg',10],['Na','Sódio','g/kg',10],['Mg','Magnésio','g/kg',10],['S','Enxofre','g/kg',10],
+ ['Zn','Zinco','mg/kg',100],['Cu','Cobre','mg/kg',100],['Mn','Manganês','mg/kg',100],['Co','Cobalto','mg/kg',100],['I','Iodo','mg/kg',100],['Se','Selênio','mg/kg',100],
+ ['NDT','NDT','g/kg',10],['PB','Proteína bruta','g/kg',10],['NNP','PB equiv. da ureia (NNP)','g/kg',0]];
+const div=k=>['P','Ca','Na','Mg','S','NDT','PB'].includes(k)?10:100;
+
+/* ===== INTELIGÊNCIA DE SOLO E PASTAGEM (referência Embrapa/CQBAL) =====
+   ATENÇÃO: valores APROXIMADOS e editáveis — substitua pelos laudos/CQBAL da sua região.
+   Unidades por kg de MS do pasto: P,Ca,Mg,S,Na,PB em g · Cu,Zn,Co,Se,I em mg */
+const NU=['P','Ca','Mg','S','Na','Cu','Zn','Co','Se','I','PB'];
+const NN={P:'Fósforo',Ca:'Cálcio',Mg:'Magnésio',S:'Enxofre',Na:'Sódio',Cu:'Cobre',Zn:'Zinco',Co:'Cobalto',Se:'Selênio',I:'Iodo',PB:'Proteína'};
+const REQ=[2,3.5,1.5,1.5,.8,10,30,.1,.1,.5,70];              // exigência do animal (por kg de MS da dieta)
+const REF={a:[1,3,1.5,1.3,.1,5,18,.07,.05,.25,90],s:[.7,2.6,1.3,1,.08,3.5,14,.05,.04,.2,45]}; // pasto "médio" do Brasil (referência f=1)
+const PROF={ // oferta do pasto por macro-região · a = águas, s = seca
+ CO:{a:[.8,2.5,1.4,1.1,.1,3.5,12,.06,.045,.22,90],s:[.55,2.2,1.2,.9,.08,2.5,10,.045,.035,.18,45]},   // muito deficiente em P, Zn, Cu
+ SUL:{a:[.8,3.8,1.5,1.3,.1,5,18,.04,.05,.25,100],s:[.6,3.4,1.4,1.1,.08,4,15,.03,.04,.2,60]},        // Ca alto; carência de P e Co
+ N:{a:[.8,2.5,1,.8,.1,4.5,16,.06,.02,.22,90],s:[.6,2.2,.9,.7,.08,3.5,13,.05,.015,.18,50]},          // lixiviado: P, Mg, S, Se
+ NE:{a:[.9,2.8,1.4,1.1,.06,4,15,.06,.05,.22,80],s:[.5,2.2,1.2,.9,.02,3,12,.045,.035,.18,28]},       // seca: PB↓, Na e P↓
+ SE:{a:[1,3,1.5,1.3,.1,3.5,11,.07,.05,.25,90],s:[.7,2.6,1.3,1,.08,2.5,9,.05,.04,.2,45]}             // Zn e Cu muito baixos
+};
+const RG={CO:['Centro-Oeste / Cerrado','GO:Goiás,MT:Mato Grosso,MS:Mato Grosso do Sul,DF:Distrito Federal'],SUL:['Sul','RS:Rio Grande do Sul,SC:Santa Catarina,PR:Paraná'],
+ N:['Norte','PA:Pará,TO:Tocantins,RO:Rondônia,AC:Acre,AM:Amazonas,AP:Amapá,RR:Roraima'],
+ NE:['Nordeste','MA:Maranhão,PI:Piauí,BA:Bahia,CE:Ceará,PE:Pernambuco,PB:Paraíba,RN:Rio Grande do Norte,AL:Alagoas,SE:Sergipe'],
+ SE:['Sudeste','MG:Minas Gerais,SP:São Paulo,RJ:Rio de Janeiro,ES:Espírito Santo']};
+const UFM={},UFN={},CARR={sal60:'sal',sal80:'sal',seca:'milho',aguas:'milho',term:'milho'}, cl=(x,a,b)=>Math.min(b,Math.max(a,x));
+let ADJ=new Set();
+/* ===== COTAÇÕES E PREÇOS REGIONAIS =====
+   Base de referência Outubro/2026 (base SP) informada pelo usuário; ingredientes sem cotação carregada ficam como EXEMPLO. Atualize pelo módulo de cotação
+   (colagem, JSON ou edição manual) com CONAB, CEPEA/ESALQ, Embrapa ou o seu distribuidor.
+   Fator regional (frete/ICMS sobre a base SP) — estimativas editáveis; use o campo "fator manual" para sobrepor. */
+const FRT={SP:1,MG:1.03,PR:1.04,GO:1.05,MS:1.06,SC:1.06,RS:1.07,MT:1.08,BA:1.09,PA:1.12, // matriz definida (UFs abaixo: estimativas editáveis)
+ RJ:1.04,DF:1.05,ES:1.05,TO:1.08,SE:1.08,AL:1.08,PE:1.08,MA:1.09,PI:1.09,PB:1.09,RN:1.09,CE:1.1,RO:1.11,AC:1.12,AM:1.12,AP:1.12,RR:1.12};
+const ICMS={SP:18,MG:18,PR:19,GO:17,MS:17,SC:17,RS:17,MT:17,BA:18,PA:19};
+const MES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'], EX='Ref. interna (exemplo)';
+let INC={},PR={},OVR={},BASE={},BASE0={},CHG={},EDIT=false;
+ING.forEach(i=>{if(i.id!=='mix60')BASE0[i.id]={p:i.c,s:EX,d:''};});
+const P0={ur:[3.55,'CONAB (R$ 3.550,00/t)'],bic:[6.56,'Portal Agron / Mercado (saca 25 kg a R$ 164,00)'],calc:[.35,'Cotação Agro/Regional (R$ 350,00/t)'],
+ sal:[.85,'Mercado Atacadista Pecuário (saca 25 kg a R$ 21,25)'],cu:[18.5,'Insumos Industriais'],zn:[12.8,'Insumos Industriais'],s:[3.8,'Cotação Agrícola Nacional'],
+ mgo:[2.9,'Nutrição Animal Nacional'],kio:[120,'Distribuidor de Micronutrientes'],co:[65,'Distribuidor de Micronutrientes'],se:[95,'Distribuidor de Micronutrientes'],
+ mn:[4.2,'Nutrição Animal Nacional'],ad3:[28,'Mercado de Aditivos Pecuários']};
+Object.entries(P0).forEach(([id,[p,src]])=>BASE0[id]={p,s:src,d:'2026-10'});
+BASE={...BASE0};
+const ym=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');};
+const fmtYM=t=>{const[y,m]=t.split('-');return MES[m-1].slice(0,3)+'/'+y;}, money=x=>'R$ '+x.toFixed(2).replace('.',',');
+const factor=()=>{const v=$('mf').value;return v!==''&&!isNaN(+v)?1+(+v)/100:(FRT[$('bs').value]||1);};  // campo manual em % (ex.: 8 → ×1,08)
+// preço efetivo = minha cotação (se houver) ou base × fator regional; o núcleo (mix60) é calculado da fórmula do Sal 60g P
+function price(id){if(OVR[id])return OVR[id][0];if(id==='mix60')return r2(Object.entries(FORM.sal60.r).reduce((a,[i,p])=>a+p/100*price(i),0));return r2(BASE[id].p*factor());}
+const setPrices=()=>ING.forEach(i=>PR[i.id]=price(i.id));
+function refreshPrices(){setPrices();rows();renderTbl();calc();}
+function save(){try{localStorage.setItem('ourosal_v2',JSON.stringify({base:CHG,ovr:OVR,mf:$('mf').value}));}catch(e){}}
+function loadSaved(){try{const t=JSON.parse(localStorage.getItem('ourosal_v2')||'{}');if(t.base){CHG=t.base;Object.assign(BASE,CHG);}if(t.ovr)OVR=t.ovr;if(t.mf)$('mf').value=t.mf;}catch(e){}}
+function setOvr(id,v){if(v===''||+v<=0)delete OVR[id];else OVR[id]=[+v,ym()];save();refreshPrices();}
+function rowPrice(id,v){OVR[id]=[+v||0,ym()];PR[id]=price(id);save();renderTbl();calc();}      // edição direta na linha da receita
+function resetPrices(){CHG={};OVR={};BASE={...BASE0};save();refreshPrices();}
+function openEdit(){$('cot').open=true;EDIT=true;renderTbl();$('cot').scrollIntoView({behavior:'smooth'});}
+function renderTbl(){
+ const f=factor(),uf=$('bs').value;
+ $('fct').textContent=`${UFN[uf]} (${uf}): fator ×${f.toFixed(2)} (${f>=1?'+':''}${Math.round((f-1)*100)}% sobre a base SP)${$('mf').value!==''?' · ajuste manual':ICMS[uf]?' · ICMS '+ICMS[uf]+'%':' · fator estimado (UF fora da matriz)'}.`;
+ $('ptbl').innerHTML=ING.filter(i=>i.id!=='mix60').map(i=>{const o=OVR[i.id],b=BASE[i.id],pr=price(i.id),dt=o?o[1]:b.d;
+  const cell=EDIT?`<input type="number" step="0.01" value="${pr}" class="in !w-20 text-right" onchange="setOvr('${i.id}',this.value)">${o?` <button onclick="setOvr('${i.id}','')" title="Voltar ao oficial">↺</button>`:''}`:pr.toFixed(2);
+  return `<tr class="border-t border-[#1b4030] ${o?'text-[#39ff88]':''}"><td>${i.n}</td><td class="text-right">${cell}</td><td class="text-right text-emerald-300/60">${b.p.toFixed(2)}</td><td>${uf} ×${f.toFixed(2)}</td><td>${o?'Minha cotação':b.s}</td><td>${dt?fmtYM(dt):'—'}</td></tr>`;}).join('');
+}
+function importQ(){let n=0;$('imp').value.split(/\n/).forEach(l=>{const[nm,v,src]=l.split(';').map(x=>x.trim());if(!nm||!v)return;
+ const nz=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),pt=nz(nm).replace(/\(.*?\)/g,'').split('/').map(x=>x.trim()).filter(Boolean),L=ING.filter(x=>x.id!=='mix60'),
+  i=L.find(x=>x.id===nm.toLowerCase())||L.find(x=>pt.some(q=>nz(x.n).replace(/\(.*?\)/g,'').includes(q))),p=parseFloat(v.replace(',','.'));
+ if(i&&p>0){CHG[i.id]=BASE[i.id]={p,s:src||'Importado',d:ym()};n++;}});save();refreshPrices();alert(n+' cotação(ões) aplicada(s).');}
+// Atualização automática: aponte para um JSON {"fonte":"CEPEA","data":"2026-10","precos":{"ur":3.45,"bic":7.9}} (o servidor precisa liberar CORS;
+// não funciona na página publicada, apenas no arquivo aberto localmente). Não há API oficial única para esses insumos.
+async function autoUpdate(){try{const j=await (await fetch($('qurl').value)).json();let n=0;
+ for(const[id,p] of Object.entries(j.precos||{}))if(BASE[id]&&p>0){CHG[id]=BASE[id]={p:+p,s:j.fonte||'JSON',d:j.data||ym()};n++;}
+ save();refreshPrices();alert(n+' preço(s) atualizado(s).');}catch(e){alert('Não foi possível buscar as cotações: '+e.message);}}
+function refDate(){const ds=[...Object.values(BASE).map(b=>b.d),...Object.values(OVR).map(o=>o[1])].filter(Boolean).sort(),d=ds.length?ds[ds.length-1]:ym(),[y,m]=d.split('-');return MES[m-1]+'/'+y;}
+function footnote(){
+ const ids=Object.keys(INC).flatMap(i=>i==='mix60'?Object.keys(FORM.sal60.r):[i]),ex=[...new Set(ids.filter(i=>!OVR[i]&&BASE[i]&&BASE[i].s===EX))].map(i=>ING.find(x=>x.id===i).n);
+ return `📌 <i>Preços dos ingredientes atualizados com base no mercado regional de ${UFN[$('bs').value]} - Referência: ${refDate()}.</i>`+(ex.length?`<div class="mt-1 text-yellow-300/90">⚠️ Sem cotação carregada (valor de exemplo): ${ex.join(', ')}. Use "Editar preços da minha região" ou cole a cotação real.</div>`:'');
+}
+function costUI(ckg){
+ $('costs').innerHTML=[['Por kg',ckg],['Saca 25 kg',ckg*25],['Saca 40 kg',ckg*40],['Tonelada',ckg*1000]].map(([n,v])=>`<div class="bg-black/40 rounded-lg p-2"><div class="text-emerald-300/70">${n}</div><div class="lcd text-base">${money(v)}</div></div>`).join('');
+ $('fnote').innerHTML=footnote();
+}
+function openOP(){
+ const meta=(+$('nan').value||0)*(+$('cons').value||0)*(+$('dias').value||0)/1000;let tot=0;
+ const body=Object.entries(INC).map(([id,p])=>{const i=ING.find(x=>x.id===id),kg=meta*p/100,c=kg*PR[id];tot+=c;
+  return `<tr class="border-t"><td>${i.n}</td><td class="text-right">${p.toFixed(3)}</td><td class="text-right">${(p*SACA/100).toFixed(3)}</td><td class="text-right">${kg.toFixed(2)}</td><td class="text-right">${PR[id].toFixed(2)}</td><td class="text-right">${money(c)}</td></tr>`;}).join('');
+ const ckg=meta?tot/meta:0,al=(window.AL||[]).map(a=>`<li>${a.m}</li>`).join('');
+ $('opc').innerHTML=`<div class="flex justify-between items-start"><div><div class="text-xl font-extrabold">OuroSal · Ordem de Produção</div><div class="text-xs">Emitida em ${new Date().toLocaleDateString('pt-BR')}</div></div><div class="noprint flex gap-2"><button class="btn !text-white" onclick="window.print()">Imprimir</button><button class="btn !text-white" onclick="$('op').classList.add('hidden')">Fechar</button></div></div>
+ <div class="mt-3 grid grid-cols-2 gap-1"><div><b>Produto:</b> ${FORM[$('prod').value].n}</div><div><b>Estado da compra:</b> ${UFN[$('bs').value]} (×${factor().toFixed(2)})</div>
+ <div><b>Lote:</b> ${meta.toFixed(1)} kg (${$('nan').value} animais × ${$('dias').value} dias)</div><div><b>Sacas:</b> ${Math.ceil(meta/40)} de 40 kg · ${Math.ceil(meta/25)} de 25 kg</div></div>
+ <table class="w-full text-xs mt-3"><thead><tr class="text-left"><th>Ingrediente</th><th class="text-right">%</th><th class="text-right">kg/saca 40</th><th class="text-right">kg no lote</th><th class="text-right">R$/kg</th><th class="text-right">Custo</th></tr></thead><tbody>${body}</tbody></table>
+ <div class="mt-3 grid grid-cols-2 gap-1"><div><b>Custo do lote:</b> ${money(tot)}</div><div><b>Por kg:</b> ${money(ckg)}</div><div><b>Saca 25 kg:</b> ${money(ckg*25)}</div><div><b>Saca 40 kg:</b> ${money(ckg*40)}</div><div><b>Tonelada:</b> ${money(ckg*1000)}</div></div>
+ ${al?`<div class="mt-3"><b>Alertas na formulação:</b><ul class="list-disc ml-5 text-xs">${al}</ul></div>`:''}
+ <div class="mt-4 text-xs border-t pt-2">${footnote()}</div>`;
+ $('op').classList.remove('hidden');
+}
+$('bs').innerHTML=$('uf').innerHTML=Object.entries(RG).map(([m,[n,l]])=>`<optgroup label="${n}">`+l.split(',').map(t=>{const[c,nm]=t.split(':');UFM[c]=m;UFN[c]=nm;return `<option value="${c}">${nm} (${c})</option>`}).join('')+'</optgroup>').join('');
+$('fin').innerHTML=Object.entries(FIN).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('');
+$('prod').innerHTML=Object.entries(FORM).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
+const hint=()=>$('regd').textContent=`${FIN[$('fin').value][0]}: ${FIN[$('fin').value][1]}.`;
+
+/* ===== EDIÇÃO DA RECEITA ===== */
+function rows(){
+ $('ings').innerHTML=Object.keys(INC).map(id=>{const i=ING.find(x=>x.id===id);return `<div class="flex items-center gap-1 text-sm"><div class="flex-1 leading-tight">${i.n}</div>
+ <input type="number" step="0.01" value="${PR[id]}" class="in !w-16 text-right" oninput="rowPrice('${id}',this.value)">
+ <input type="number" step="0.01" min="0" value="${INC[id]}" class="in !w-20 text-right" oninput="INC['${id}']=+this.value||0;calc()">
+ <button class="w-7 text-red-400" onclick="rm('${id}')" aria-label="Remover">✕</button></div>`}).join('');
+ $('addSel').innerHTML='<option value="">+ Adicionar ingrediente</option>'+ING.filter(i=>!(i.id in INC)).map(i=>`<option value="${i.id}">${i.n}</option>`).join('');
+}
+const add=id=>{if(id){INC[id]=0;rows();calc();}}, rm=id=>{delete INC[id];rows();calc();};
+function auto(){const pv=+$('pv').value||400;$('cons').value=Math.round(FORM[$('prod').value].cons(pv));$('cms').value=(pv*.025).toFixed(1);}
+function load(){setPrices();INC={...FORM[$('prod').value].r};auto();applyRegion();rows();calc();}
+function sync(){$('bs').value=$('uf').value;const p=$('prod').value;if(p==='seca'||p==='aguas')$('prod').value=$('sea').value==='s'?'seca':'aguas';load();}
+
+/* Necessidade de suplementação = Exigência − Oferta do pasto.
+   Déficit relativo D = 1 − oferta/exigência; fator de dosagem f = 1 + 2·(D − D_referência), limitado a 0,6–1,5.
+   f>1 (déficit): aumenta o ingrediente rico no nutriente · f<1 (pasto suficiente): limita a entrada. */
+function applyRegion(){
+ ADJ=new Set();const card=$('card');
+ if(!$('opt').checked){card.classList.add('hidden');return;}
+ const uf=$('uf').value,se=$('sea').value,off=PROF[UFM[uf]][se],ref=REF[se],prod=$('prod').value,car=CARR[prod];
+ const D=(i,o)=>1-o[i]/REQ[i],f={};NU.forEach((k,i)=>f[k]=cl(1+(D(i,off)-D(i,ref))*2,.6,1.5));
+ const B={...INC},cons=(+$('cons').value||100)/1000,cms=+$('cms').value||10,adj=[],I=id=>ING.find(x=>x.id===id);
+ const note=(nm,k)=>{if(Math.abs(f[k]-1)>.05){adj.push(`${nm} ${f[k]>1?'▲':'▼'}${Math.round(Math.abs(f[k]-1)*100)}%`);ADJ.add(k);}};
+ const sc=(ids,k,nm)=>{const id=ids.find(x=>x in B);if(id){INC[id]=B[id]*f[k];note(nm,k);}};
+ sc(['bic','mix60'],'P','Fosfato'); sc(['calc'],'Ca','Calcário');
+ if(car!=='sal')sc(['sal'],'Na','Sal'); else ADJ.add('Na');
+ if('ur' in B){INC.ur=Math.min(B.ur*f.PB,.95*cms/cons);note('Ureia','PB');}   // teto: <1% da MS
+ [['mgo','Mg','Óx. Magnésio'],['s','S','Enxofre']].forEach(([id,k,nm])=>{
+  if(id in B){INC[id]=B[id]*f[k];note(nm,k);} else if(f[k]>1.1){INC[id]=(f[k]-1)*2;note(nm,k);}});
+ if('prem' in B){INC.prem=B.prem*cl(Math.max(f.Zn,f.Cu,f.Co),.7,1);if(INC.prem<B.prem)['Zn','Cu','Mn','Co','I','Se'].forEach(k=>ADJ.add(k));}
+ // microminerais em déficit: reforço com sulfatos/selenito/iodato sobre o fornecimento da fórmula base
+ const sup=k=>Object.entries(B).reduce((a,[id,p])=>a+p*(I(id)[k]||0)/100,0);
+ [['Zn','zn','Sulfato Zn'],['Cu','cu','Sulfato Cu'],['Co','co','Sulfato Co'],['Se','se','Selenito'],['I','io','Iodato']].forEach(([k,id,nm])=>{
+  if(f[k]>1.05){let ex=(f[k]-1)*sup(k);if(k==='Se')ex=Math.min(ex,Math.max(0,.3*cms/cons-sup('Se')));  // Se total ≤0,3 mg/kg MS
+   if(ex>0){INC[id]=(INC[id]||0)+ex*100/I(id)[k];note(nm,k);}}});
+ // mantém Ca:P ≥ 1,5 no produto (mesmo com pasto rico em Ca, o calcário não zera)
+ const g=k=>Object.entries(INC).reduce((a,[id,p])=>a+p*(I(id)[k]||0)/10,0);
+ if('calc' in INC&&g('P')>0){const need=1.5*g('P')-g('Ca');if(need>0)INC.calc+=need*10/38;const exc=g('Ca')-1.95*g('P');if(exc>0)INC.calc=Math.max(0,INC.calc-exc*10/38);}  // Ca:P entre 1,5 e 2
+ // fecha em 100%: o veículo (sal nos sais, milho nos proteinados/ração) absorve a diferença
+ let s=0;Object.keys(INC).forEach(id=>{if(id!==car)s+=INC[id];});
+ if(s>95){Object.keys(INC).forEach(id=>{if(id!==car)INC[id]*=95/s;});s=95;}
+ Object.keys(INC).forEach(id=>{if(id!==car){INC[id]=+INC[id].toFixed(4);if(!(id in B)&&INC[id]<.0001)delete INC[id];}});
+ INC[car]=+(100-Object.keys(INC).reduce((a,id)=>a+(id!==car?INC[id]:0),0)).toFixed(4);
+ // card informativo
+ const lv=d=>d>=.65?'Alta':d>=.45?'Média':d>=.3?'Baixa':'',gr={},suf=[];
+ NU.forEach((k,i)=>{const d=D(i,off),L=lv(d);if(L)(gr[L]=gr[L]||[]).push(NN[k]);if(d<.15)suf.push(NN[k]);});
+ const txt=['Alta','Média','Baixa'].filter(L=>gr[L]).map(L=>`${L} carência de ${gr[L].join(', ')}`).join('; ');
+ card.innerHTML=`💡 <b>${UFN[uf]}</b>: Pastagem regional caracterizada por ${txt||'baixa carência mineral'} (${se==='s'?'seca':'águas'}). A fórmula foi otimizada automaticamente para suprir esse déficit.`
+  +(suf.length?`<div class="text-xs mt-1 opacity-80">Pasto suficiente em ${suf.join(', ')}: inclusão limitada para economizar custo.</div>`:'')
+  +(adj.length?`<div class="text-xs mt-1 opacity-80">Ajustes: ${adj.join(' · ')}</div>`:'');
+ card.classList.remove('hidden');
+}
+
+/* ===== MOTOR DE CÁLCULO E REGRAS ===== */
+function calc(){
+ const V={};K.forEach(k=>V[k]=0);let sum=0,ckg=0;
+ for(const [id,p] of Object.entries(INC)){const i=ING.find(x=>x.id===id);sum+=p;ckg+=p/100*PR[id];K.forEach(k=>V[k]+=p*(i[k]||0)/div(k));}
+ V.NNP=(INC.ur||0)*281/10; // 1 g de ureia = 2,81 g de PB
+ $('sum').textContent=r2(sum);const ok=Math.abs(sum-100)<0.01;
+ $('sumok').innerHTML=ok?'<span class="text-[#39ff88]">✔</span>':'<span class="text-yellow-300">(deve fechar em 100%)</span>';
+ $('ckg').textContent='R$ '+ckg.toFixed(2).replace('.',',');
+ window.COST=ckg*SACA;costUI(ckg);
+
+ const cons=(+$('cons').value||0)/1000,cms=+$('cms').value||1;
+ const caP=V.P?V.Ca/V.P:0,feZn=V.Zn?V.Fe/V.Zn:0,sKg=V.S*SACA/1000;
+ const seDM=r2(V.Se*cons/cms), urDM=r2((INC.ur||0)*cons/cms); // mg/kg MS · % da MS
+ const A=[],add=(l,m)=>A.push({l,m});
+ if(!ok)add('warn',`A soma das inclusões é ${r2(sum)}% e deve fechar em 100%. Finalização bloqueada.`);
+ if(seDM>5)add('danger',`SELÊNIO ${seDM} mg/kg MS (>5): risco de alopecia e intoxicação. Finalização BLOQUEADA.`);
+ else if(seDM>0.3)add('warn',`Selênio ${seDM} mg/kg MS: acima de 0,3 mg/kg (limite regulatório comum). Confirme com o responsável técnico.`);
+ if(urDM>1)add('danger',`UREIA ${urDM}% da MS total (>1%): risco de alcalose ruminal e intoxicação por amônia.`);
+ else if(urDM>=0.75)add('warn',`Ureia em ${urDM}% da MS: no limite seguro (1%). Exige adaptação gradual e fonte de enxofre.`);
+ if(V.P>0){if(caP>3)add('danger',`Relação Ca:P de ${caP.toFixed(1)}:1: o excesso de Ca inibe a absorção de P, Zn e Mn.`);
+  else if(caP>2||caP<1.5)add('warn',`Relação Ca:P de ${caP.toFixed(2)}:1 fora de 1,5–2:1${caP>2?': o excesso de Ca inibe a absorção de P, Zn e Mn':': Ca baixo em relação ao P'}.`);}
+ if(sKg>0.8)add('warn',`Enxofre ${sKg.toFixed(2)} kg/saca (>0,8): forma tiomolibdatos no rúmen e reduz o Cu. Prefira Cu quelatado/orgânico.`);
+ if(feZn>3)add('warn',`Relação Fe:Zn de ${feZn.toFixed(1)}:1 (>3:1): competição por sítios de absorção.`);
+
+ // Validação contra os níveis de garantia do produto
+ const G=FORM[$('prod').value].gar;let T='';
+ NUT.forEach(([k,nm,u])=>{const v=V[k],g=G[k];let st='',gt='—';
+  if(g){const lo=g[0],hi=g[1];gt=(lo!=null?'mín '+lo:'')+(lo!=null&&hi!=null?' / ':'')+(hi!=null?'máx '+hi:'')+' '+u;
+   if(lo!=null&&v<lo*.995){st='low';if(!ADJ.has(k))add('warn',k==='P'?`Fósforo abaixo do recomendado: ${v.toFixed(1)} < ${lo} ${u}.`:`${nm} abaixo da garantia: ${v.toFixed(1)} < ${lo} ${u}.`);}
+   else if(hi!=null&&v>hi*1.005){st='high';if(!ADJ.has(k))add('warn',k==='NNP'?`Nível de ureia elevado: ${v.toFixed(1)} > ${hi} g/kg de PB equivalente.`:`${nm} acima da garantia: ${v.toFixed(1)} > ${hi} ${u}.`);}
+   else st='ok';}
+  if(v||g)T+=`<tr class="border-t border-[#1b4030]"><td>${nm}</td><td class="text-right lcd">${v.toFixed(v>=100?0:1)} ${u}</td><td class="text-right">${gt}</td><td class="w-5 text-center">${st==='ok'?'✅':st?(ADJ.has(k)?'ℹ️':'⚠️'):''}</td></tr>`;});
+ $('tbl').innerHTML=T;
+ window.AL=A;$('alerts').innerHTML=A.length?A.map(a=>`<div class="rounded-lg p-3 text-sm border ${a.l==='danger'?'bg-red-950 border-red-500 text-red-200':'bg-yellow-950 border-yellow-500 text-yellow-100'}">${a.l==='danger'?'⛔':'⚠️'} ${a.m}</div>`).join('')
+  :'<div class="rounded-lg p-3 text-sm border bg-emerald-950 border-emerald-500 text-emerald-200">✅ Nenhum alerta. Formulação dentro das garantias e dos limites verificados.</div>';
+ const M=[['Ca:P',V.P?caP.toFixed(2)+':1':'—'],['Fe:Zn',feZn.toFixed(2)+':1'],['S (kg/saca)',sKg.toFixed(2)],['Se (mg/kg MS)',seDM],['Ureia (% MS)',urDM]];
+ $('mets').innerHTML=M.map(m=>`<div class="bg-black/40 rounded-lg p-2"><div class="text-emerald-300/70">${m[0]}</div><div class="lcd text-base">${m[1]}</div></div>`).join('');
+ window.BLOCK=seDM>5||!ok;updScale();
+}
+
+/* ===== BALANÇA / CARREGAMENTO ===== */
+let W=0;
+function setW(v){W=Math.max(0,v);updScale();}
+function updScale(){
+ const meta=(+$('nan').value||0)*(+$('cons').value||0)*(+$('dias').value||0)/1000;
+ const p=meta?W/meta*100:0,over=p>100.5;
+ $('w').textContent=W.toFixed(1);$('meta').textContent=meta.toFixed(1);
+ $('metaS').textContent=`kg · ${Math.ceil(meta/SACA)} sacas de ${SACA} kg`;
+ $('bar').style.width=Math.min(100,p)+'%';
+ $('bar').style.background=over?'#ef4444':p>=99.5?'#39ff88':'linear-gradient(90deg,#1f9d57,#39ff88)';
+ $('pct').textContent=p.toFixed(1)+'%'+(over?' · EXCEDEU A META':'');
+ $('custoLote').textContent='Custo estimado do lote: R$ '+(meta/SACA*(window.COST||0)).toFixed(2).replace('.',',');
+ $('fin_btn').disabled=!!window.BLOCK||W<=0;
+ $('fin_btn').title=window.BLOCK?'Bloqueado: selênio >5 mg/kg MS ou soma ≠ 100%':'';
+}
+function simulate(){const meta=+$('meta').textContent||100;setW(W+meta*0.05*(0.8+Math.random()*0.4));}
+function setConn(on){const e=$('conn');e.textContent=on?'● Conectada':'● Desconectada';e.className='text-xs px-2 py-1 rounded-full '+(on?'bg-emerald-900/70 text-[#39ff88]':'bg-red-900/60 text-red-300');}
+// Extrai o peso de uma linha de texto da balança (ex.: "ST,GS,  125.40kg")
+function parseWeight(s){const m=s.match(/-?\d+[.,]?\d*/);if(m)setW(parseFloat(m[0].replace(',','.')));}
+
+// --- WEB SERIAL (RS-232/USB) ---
+async function connectSerial(){
+ if(!('serial' in navigator))return alert('Web Serial não suportado. Use Chrome/Edge no desktop.');
+ try{
+  const port=await navigator.serial.requestPort();
+  // >>> AJUSTE AQUI: baudRate, dataBits, parity e stopBits conforme o manual do indicador (Toledo, Filizola, Alfa...)
+  await port.open({baudRate:+$('baud').value||9600});
+  setConn(true);
+  const dec=new TextDecoderStream();port.readable.pipeTo(dec.writable);
+  const rd=dec.readable.getReader();let buf='';
+  while(true){
+   const {value,done}=await rd.read();if(done)break;
+   buf+=value;const lines=buf.split(/[\r\n]+/);buf=lines.pop();
+   // >>> AJUSTE AQUI: se o protocolo não usa quebra de linha, parseie por tamanho de frame/STX-ETX
+   lines.forEach(parseWeight);
+  }
+ }catch(e){setConn(false);alert('Serial: '+e.message);}
+}
+
+// --- WEB BLUETOOTH (BLE) ---
+async function connectBLE(){
+ if(!('bluetooth' in navigator))return alert('Web Bluetooth não suportado neste navegador.');
+ const id=s=>/^0x/i.test(s)?parseInt(s,16):s.trim().toLowerCase();
+ try{
+  const svc=id($('svc').value),chr=id($('chr').value);
+  const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[svc]});
+  dev.addEventListener('gattserverdisconnected',()=>setConn(false));
+  const srv=await dev.gatt.connect();
+  const ch=await (await srv.getPrimaryService(svc)).getCharacteristic(chr);
+  await ch.startNotifications();
+  ch.addEventListener('characteristicvaluechanged',e=>{
+   // >>> AJUSTE AQUI: módulos serial-BLE (HM-10, FFE0/FFE1) enviam texto ASCII.
+   // Perfil Weight Scale (0x181D/0x2A9D) é binário: use e.target.value.getUint16(...).
+   parseWeight(new TextDecoder().decode(e.target.value));
+  });
+  setConn(true);
+ }catch(e){setConn(false);alert('Bluetooth: '+e.message);}
+}
+function finalize(){
+ const meta=+$('meta').textContent;
+ alert(`Carregamento finalizado\nProduto: ${FORM[$('prod').value].n}\nPeso: ${W.toFixed(1)} kg de ${meta.toFixed(1)} kg\nCusto estimado: R$ ${(W/SACA*COST).toFixed(2)}`);
+}
+hint();loadSaved();load();renderTbl();
+</script>
+</body>
+</html>
